@@ -1185,7 +1185,7 @@ function App() {
         model: {
           uri: "/res/planeblender.glb", // Local airplane GLB model
           minimumPixelSize: 128,
-          maximumScale: 4000,
+          maximumScale: 8000,
         },
       });
 

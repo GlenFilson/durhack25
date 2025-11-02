@@ -15,7 +15,9 @@ const genAI = new GoogleGenerativeAI(API_KEY);
 export async function callGeminiAPI(prompt, modelName = "gemini-pro") {
   try {
     if (!API_KEY) {
-      throw new Error("Gemini API key is not set. Please check your .env file.");
+      throw new Error(
+        "Gemini API key is not set. Please check your .env file."
+      );
     }
 
     // Get the model dynamically
@@ -24,17 +26,17 @@ export async function callGeminiAPI(prompt, modelName = "gemini-pro") {
     const result = await model.generateContent(prompt);
     const response = result.response;
     const text = response.text();
-    
+
     return text;
   } catch (error) {
     console.error(`Error calling Gemini API with model ${modelName}:`, error);
-    
+
     // If we tried a newer model and it failed, try falling back to gemini-pro
     if (modelName !== "gemini-pro" && error.message.includes("not found")) {
       console.log("Falling back to gemini-pro model...");
       return await callGeminiAPI(prompt, "gemini-pro");
     }
-    
+
     // Include the error message in the thrown error so it can be displayed
     throw new Error(error.message || "Failed to call Gemini API");
   }
@@ -219,31 +221,49 @@ Morning: [arrival/meeting details]
 Afternoon: [meeting details or activities]
 Evening: [dinner and optional activities]
 
-${daysDiff >= 2 ? `Day 2 – [Day Title]:
+${
+  daysDiff >= 2
+    ? `Day 2 – [Day Title]:
 
 Morning: [details]
 Afternoon: [details]
-Evening: [details]` : ''}
+Evening: [details]`
+    : ""
+}
 
-${daysDiff >= 3 ? `Day 3 – [Day Title]:
-
-Morning: [details]
-Afternoon: [details]
-Evening: [details]` : ''}
-
-${daysDiff >= 4 ? `Day 4 – [Day Title]:
+${
+  daysDiff >= 3
+    ? `Day 3 – [Day Title]:
 
 Morning: [details]
 Afternoon: [details]
-Evening: [details]` : ''}
+Evening: [details]`
+    : ""
+}
 
-${daysDiff >= 5 ? `Day 5 – [Day Title]:
+${
+  daysDiff >= 4
+    ? `Day 4 – [Day Title]:
 
 Morning: [details]
 Afternoon: [details]
-Evening: [details]` : ''}
+Evening: [details]`
+    : ""
+}
 
-[STOP HERE - This is exactly ${daysDiff} days. Do not add Day ${daysDiff + 1}, Day ${daysDiff + 2}, or any additional days.]
+${
+  daysDiff >= 5
+    ? `Day 5 – [Day Title]:
+
+Morning: [details]
+Afternoon: [details]
+Evening: [details]`
+    : ""
+}
+
+[STOP HERE - This is exactly ${daysDiff} days. Do not add Day ${
+    daysDiff + 1
+  }, Day ${daysDiff + 2}, or any additional days.]
 
 IMPORTANT FORMATTING RULES:
 - You must create EXACTLY ${daysDiff} days. This is ${daysDiff} days total, starting from ${startDateStr} and ending on ${endDateStr}
@@ -268,21 +288,29 @@ Afternoon: Welcome lunch and initial team meeting (1:00 PM - 3:00 PM)
 
 Evening: Dinner at The Bombay Canteen, followed by a walk around Marina Bay
 
-${daysDiff >= 2 ? `Day 2 – Core Meetings:
+${
+  daysDiff >= 2
+    ? `Day 2 – Core Meetings:
 
 Morning: Strategy session (9:00 AM - 12:00 PM)
 
 Afternoon: Breakout sessions and collaborative work (1:00 PM - 4:00 PM)
 
-Evening: Dinner at Ziya, then optional visit to Gardens by the Bay` : ''}
+Evening: Dinner at Ziya, then optional visit to Gardens by the Bay`
+    : ""
+}
 
-${daysDiff >= 3 ? `Day ${daysDiff} – Departure:
+${
+  daysDiff >= 3
+    ? `Day ${daysDiff} – Departure:
 
 Morning: Final wrap-up meeting (9:00 AM - 11:00 AM)
 
 Afternoon: Check-out and airport transfer
 
-Evening: Departure` : ''}
+Evening: Departure`
+    : ""
+}
 
 Remember: This example shows ${daysDiff} days. Your itinerary must also be exactly ${daysDiff} days. Stop after Day ${daysDiff}.`;
 
