@@ -7,12 +7,120 @@ import {
   getJetLagSeverity,
   suggestArrivalBufferDays,
 } from "./utils/timezoneService";
+import {
+  getRestaurantRecommendations,
+  getAccommodationRecommendations,
+  getActivityRecommendations,
+  getItineraryRecommendations,
+} from "./utils/geminiService";
+import GeminiModal from "./GeminiModal";
 
 const ExpandedView = ({ meetingResults, onClose }) => {
   if (!meetingResults) return null;
 
   const [weather, setWeather] = useState(null);
   const [jetLagData, setJetLagData] = useState(null);
+  const [geminiModalOpen, setGeminiModalOpen] = useState(false);
+  const [geminiModalTitle, setGeminiModalTitle] = useState("");
+  const [geminiModalContent, setGeminiModalContent] = useState("");
+  const [geminiLoading, setGeminiLoading] = useState(false);
+
+  // Handlers for Gemini recommendations
+  const handleGenerateItinerary = async () => {
+    const city = meetingResults.event_location;
+    const startDate = meetingResults.event_dates.start;
+    const endDate = meetingResults.event_dates.end;
+
+    // Calculate meeting duration hours (estimate based on average travel hours or use a default)
+    // We'll use average travel hours as a proxy, but typically use 6 hours for business meetings
+    const meetingDurationHours = 6;
+
+    setGeminiModalTitle(`Travel Itinerary - ${city}`);
+    setGeminiModalContent("");
+    setGeminiModalOpen(true);
+    setGeminiLoading(true);
+
+    try {
+      const itinerary = await getItineraryRecommendations(
+        city,
+        startDate,
+        endDate,
+        meetingDurationHours
+      );
+      setGeminiModalContent(itinerary);
+    } catch (error) {
+      console.error("Error fetching itinerary:", error);
+      // Show the actual error message to help debug
+      setGeminiModalContent(
+        `Sorry, we couldn't generate an itinerary at this time.\n\nError: ${error.message}\n\nPlease check the console for more details.`
+      );
+    } finally {
+      setGeminiLoading(false);
+    }
+  };
+
+  const handleFindRestaurants = async () => {
+    const city = meetingResults.event_location;
+    setGeminiModalTitle(`Restaurant Recommendations - ${city}`);
+    setGeminiModalContent("");
+    setGeminiModalOpen(true);
+    setGeminiLoading(true);
+
+    try {
+      const recommendations = await getRestaurantRecommendations(city);
+      setGeminiModalContent(recommendations);
+    } catch (error) {
+      console.error("Error fetching restaurant recommendations:", error);
+      // Show the actual error message to help debug
+      setGeminiModalContent(
+        `Sorry, we couldn't fetch restaurant recommendations at this time.\n\nError: ${error.message}\n\nPlease check the console for more details.`
+      );
+    } finally {
+      setGeminiLoading(false);
+    }
+  };
+
+  const handleFindActivities = async () => {
+    const city = meetingResults.event_location;
+    setGeminiModalTitle(`Activity Recommendations - ${city}`);
+    setGeminiModalContent("");
+    setGeminiModalOpen(true);
+    setGeminiLoading(true);
+
+    try {
+      const recommendations = await getActivityRecommendations(city);
+      setGeminiModalContent(recommendations);
+    } catch (error) {
+      console.error("Error fetching activity recommendations:", error);
+      // Show the actual error message to help debug
+      setGeminiModalContent(
+        `Sorry, we couldn't fetch activity recommendations at this time.\n\nError: ${error.message}\n\nPlease check the console for more details.`
+      );
+    } finally {
+      setGeminiLoading(false);
+    }
+  };
+
+  const handleFindAccommodations = async () => {
+    const city = meetingResults.event_location;
+    setGeminiModalTitle(`Accommodation Recommendations - ${city}`);
+    setGeminiModalContent("");
+    setGeminiModalOpen(true);
+    setGeminiLoading(true);
+
+    try {
+      const recommendations = await getAccommodationRecommendations(city);
+      setGeminiModalContent(recommendations);
+    } catch (error) {
+      console.error("Error fetching accommodation recommendations:", error);
+      // Show the actual error message to help debug
+      setGeminiModalContent(
+        `Sorry, we couldn't fetch accommodation recommendations at this time.\n\nError: ${error.message}\n\nPlease check the console for more details.`
+      );
+    } finally {
+      setGeminiLoading(false);
+    }
+  };
 
   useEffect(() => {
     async function fetchWeather() {
@@ -46,13 +154,17 @@ const ExpandedView = ({ meetingResults, onClose }) => {
 
       // Calculate jet lag for each attendee city
       const jetLagResults = {};
-      
+
       for (const [attendeeCity, count] of Object.entries(attendees)) {
         if (attendeeCity === destination) {
           // Same city - no jet lag
           jetLagResults[attendeeCity] = {
             timeDiff: 0,
-            severity: { severity: "None", emoji: "✅", description: "Same timezone" },
+            severity: {
+              severity: "None",
+              emoji: "✅",
+              description: "Same timezone",
+            },
             bufferDays: 0,
             homeTimezone: destTimezone,
             destTimezone: destTimezone,
@@ -101,41 +213,58 @@ const ExpandedView = ({ meetingResults, onClose }) => {
       <div className="px-6 py-8 max-w-[1200px] mx-auto">
         {/* Hero Section */}
         <div className="bg-[var(--card)] border border-[var(--border)] rounded-lg p-6 mb-6">
-          <h3 className="m-0 mb-2 text-[var(--accent)] text-2xl font-semibold">
+          <h3 className="m-0 mb-3 text-[var(--accent)] text-2xl font-semibold">
             {meetingResults.event_location}
           </h3>
-          <p className="m-0 text-[var(--muted)] text-sm">
-            Optimal meeting location
-          </p>
+          <div className="flex flex-col gap-2">
+            <p className="m-0 text-[var(--muted)] text-sm">
+              Optimal meeting location
+            </p>
+            <div className="mt-2 pt-3 border-t border-[var(--border)]">
+              <div className="flex flex-col gap-1.5 text-sm">
+                <div className="flex items-center gap-2">
+                  <span className="text-[var(--muted)] font-medium">
+                    Start:
+                  </span>
+                  <span className="text-[var(--text)]">
+                    {new Date(meetingResults.event_dates.start).toLocaleString(
+                      "en-US",
+                      {
+                        weekday: "long",
+                        year: "numeric",
+                        month: "long",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: true,
+                      }
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[var(--muted)] font-medium">End:</span>
+                  <span className="text-[var(--text)]">
+                    {new Date(meetingResults.event_dates.end).toLocaleString(
+                      "en-US",
+                      {
+                        weekday: "long",
+                        year: "numeric",
+                        month: "long",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: true,
+                      }
+                    )}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Stats Grid */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(250px,1fr))] gap-4 mb-6">
-          {/* Event Dates Card */}
-          <div className="bg-[var(--panel)] border border-[var(--border)] rounded-lg p-4">
-            <h4 className="text-[var(--muted)] text-xs uppercase tracking-wide m-0 mb-3 font-medium">
-              Dates
-            </h4>
-            <div className="flex flex-col gap-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-[var(--muted)]">Start:</span>
-                <span className="text-[var(--text)] font-medium">
-                  {new Date(
-                    meetingResults.event_dates.start
-                  ).toLocaleDateString()}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[var(--muted)]">End:</span>
-                <span className="text-[var(--text)] font-medium">
-                  {new Date(
-                    meetingResults.event_dates.end
-                  ).toLocaleDateString()}
-                </span>
-              </div>
-            </div>
-          </div>
-
           {/* CO2 Emissions Card */}
           <div className="bg-[var(--panel)] border border-[var(--border)] rounded-lg p-4">
             <h4 className="text-[var(--muted)] text-xs uppercase tracking-wide m-0 mb-3 font-medium">
@@ -210,6 +339,39 @@ const ExpandedView = ({ meetingResults, onClose }) => {
               </div>
             </div>
           )}
+        </div>
+
+        {/* Gemini Recommendations Section */}
+        <div className="bg-[var(--card)] border border-[var(--border)] rounded-lg p-5 mb-6">
+          <h4 className="text-[var(--muted)] text-xs uppercase tracking-wide m-0 mb-4 font-medium">
+            AI Recommendations
+          </h4>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+            <button
+              onClick={handleGenerateItinerary}
+              className="px-4 py-3 bg-[var(--panel)] border border-[var(--border)] rounded-lg text-sm font-medium text-[var(--text)] transition-all hover:bg-[var(--accent)]/10 hover:border-[var(--accent)] hover:shadow-md active:scale-[0.98]"
+            >
+              Generate Itinerary
+            </button>
+            <button
+              onClick={handleFindRestaurants}
+              className="px-4 py-3 bg-[var(--panel)] border border-[var(--border)] rounded-lg text-sm font-medium text-[var(--text)] transition-all hover:bg-[var(--accent)]/10 hover:border-[var(--accent)] hover:shadow-md active:scale-[0.98]"
+            >
+              Find Restaurants
+            </button>
+            <button
+              onClick={handleFindActivities}
+              className="px-4 py-3 bg-[var(--panel)] border border-[var(--border)] rounded-lg text-sm font-medium text-[var(--text)] transition-all hover:bg-[var(--accent)]/10 hover:border-[var(--accent)] hover:shadow-md active:scale-[0.98]"
+            >
+              Find Activities
+            </button>
+            <button
+              onClick={handleFindAccommodations}
+              className="px-4 py-3 bg-[var(--panel)] border border-[var(--border)] rounded-lg text-sm font-medium text-[var(--text)] transition-all hover:bg-[var(--accent)]/10 hover:border-[var(--accent)] hover:shadow-md active:scale-[0.98]"
+            >
+              Find Accommodations
+            </button>
+          </div>
         </div>
 
         {/* Detailed Statistics */}
@@ -298,7 +460,8 @@ const ExpandedView = ({ meetingResults, onClose }) => {
                             {city}
                           </span>
                           <span className="text-xs text-[var(--muted)]">
-                            ({attendeeCount} attendee{attendeeCount > 1 ? "s" : ""})
+                            ({attendeeCount} attendee
+                            {attendeeCount > 1 ? "s" : ""})
                           </span>
                         </div>
                         <div className="flex items-center gap-2 mb-2">
@@ -333,6 +496,15 @@ const ExpandedView = ({ meetingResults, onClose }) => {
           </div>
         )}
       </div>
+
+      {/* Gemini Modal */}
+      <GeminiModal
+        isOpen={geminiModalOpen}
+        onClose={() => setGeminiModalOpen(false)}
+        title={geminiModalTitle}
+        content={geminiModalContent}
+        isLoading={geminiLoading}
+      />
     </div>,
     document.body
   );
