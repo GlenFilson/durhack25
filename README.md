@@ -2,6 +2,145 @@
 
 An AI-powered platform that optimizes meeting and event locations for global teams, balancing travel time, CO₂ emissions, cost, and fairness across all attendees.
 
+## 📊 Data Pipeline
+
+### Complete System Flow
+
+```
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                            USER INPUT (Frontend)                             │
+│  • Attendee locations & counts                                               │
+│  • Availability window (start/end dates)                                     │
+│  • Event duration                                                            │
+└──────────────────────────────┬──────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                         API REQUEST (POST /optimize-event)                   │
+│  FastAPI endpoint receives JSON payload                                     │
+└──────────────────────────────┬──────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        DATA LOADING & CACHING                                │
+│  • Load training_data.csv (293,845 flight records)                          │
+│  • Build flight_data_cache: origin → dest → {time, CO₂, distance, ...}      │
+│  • Build iata_to_coordinates cache                                          │
+│  • Load pre-trained PPO model                                                │
+│  → All caches built once at startup, reused for all requests                │
+└──────────────────────────────┬──────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      ENVIRONMENT CREATION                                   │
+│  • Create TravelEnvironment with scenario                                   │
+│  • Build candidate_locations (782 destinations, exact training order)        │
+│  • Create agents (one per attendee)                                          │
+│  • Build travel matrices (PARALLELIZED):                                     │
+│    - For each agent × destination:                                          │
+│      * Travel time (hours)                                                   │
+│      * CO₂ emissions (kg)                                                     │
+│      * Distance (km)                                                          │
+│      * Timezone offset (hours)                                               │
+│      * Price (USD)                                                           │
+│  → Parallelized across agents using ThreadPoolExecutor                      │
+└──────────────────────────────┬──────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                       OBSERVATION GENERATION                                 │
+│  • For each agent, build observation vector:                                │
+│    - For each of 782 candidates:                                             │
+│      * 6 normalized features: distance, timezone, flight_time, CO₂,          │
+│        price, combined                                                       │
+│    - 3 temporal features: start_day, end_day, event_duration                │
+│  → Total: 782×6 + 3 = 4,695 features per agent                              │
+│  → Normalized per-feature (preserves relative relationships)                │
+└──────────────────────────────┬──────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                        MODEL PREDICTION                                      │
+│  • Batch prediction: All agent observations → single model forward pass     │
+│    (or parallel predictions if batch fails)                                  │
+│  • Model outputs action indices (0-781) → candidate city names                │
+│  • Majority voting: Most voted city wins                                     │
+└──────────────────────────────┬──────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      MODEL VALIDATION & OVERRIDE                            │
+│  • Compare model's choice against alternatives:                               │
+│    - Attendee cities (even if not in candidates)                             │
+│    - Regional hubs (Frankfurt, Vienna, etc. for Europe)                      │
+│    - Top-voted alternatives                                                  │
+│  • Calculate metrics for each:                                               │
+│    - Total CO₂ across all attendees                                          │
+│    - Average/median travel time                                              │
+│    - Combined score (CO₂ + time penalty)                                     │
+│  • Override if better option found:                                          │
+│    - 10%+ better for regional hubs                                           │
+│    - 15%+ better for other candidates                                        │
+│    - 5%+ better for attendee cities                                          │
+└──────────────────────────────┬──────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      RESULT PROCESSING                                       │
+│  • Calculate final metrics:                                                  │
+│    - Total CO₂ emissions                                                     │
+│    - Mean, median, min, max travel times                                      │
+│    - Per-city travel hours                                                   │
+│  • Get coordinates for chosen city (from cache)                               │
+│  • Calculate event dates (considering travel time + buffer)                  │
+│  • Format response JSON                                                      │
+└──────────────────────────────┬──────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                      API RESPONSE                                            │
+│  JSON with:                                                                   │
+│  • event_location, coordinates                                               │
+│  • event_dates, event_span                                                   │
+│  • total_co2, travel statistics                                               │
+│  • attendee_travel_hours                                                     │
+└──────────────────────────────┬──────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                    FRONTEND VISUALIZATION                                    │
+│  • 3D Cesium Globe:                                                          │
+│    - Cyan markers: Departure cities (all attendees)                         │
+│    - Gold marker: Event location (star)                                      │
+│    - Curved flight paths with color-coded travel times                       │
+│    - Animated planes along paths                                             │
+│  • Statistics Panel:                                                          │
+│    - CO₂ emissions, mean/median travel times                                   │
+│    - Per-city breakdown                                                      │
+│  • Expanded View:                                                             │
+│    - Detailed statistics, weather, calendar export                            │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Key Data Transformations
+
+1. **Input** → Raw attendee data + time constraints
+2. **Caching** → Flight data pre-loaded into nested dictionaries (O(1) lookups)
+3. **Matrix Building** → Parallel computation across agents (782 destinations × N agents)
+4. **Normalization** → Per-feature scaling preserves CO₂/distance relationships
+5. **Model Inference** → Multi-agent voting selects candidate location
+6. **Validation** → Override logic ensures optimal choice (may correct model)
+7. **Response** → Aggregated statistics + coordinates + scheduling
+8. **Visualization** → 3D globe with markers, paths, and animations
+
+### Performance Checkpoints
+
+- **Data Loading**: ~0s (pre-cached at startup)
+- **Environment Creation**: ~0.3s (parallelized matrix building)
+- **Model Prediction**: ~0.001s (batch processing)
+- **Validation**: ~0.01s (dictionary lookups)
+- **Total Response Time**: <1s for typical scenarios
+
 ## 🌟 Features
 
 - **AI-Powered Optimization**: Uses reinforcement learning (PPO) to find optimal meeting locations
